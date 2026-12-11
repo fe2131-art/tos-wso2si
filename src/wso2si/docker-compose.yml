@@ -1,0 +1,248 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Upstream WSO2 image
+    # (wso2/wso2si on Docker
+    # Hub), version-pinned to
+    # the 4.4.1-alpine tag for
+    # amd64 and arm64 (verified
+    # from the Docker Hub API),
+    # not latest. The image is
+    # bundled unmodified. WSO2
+    # Streaming Integrator is
+    # Apache-2.0 licensed
+    # (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt), and
+    # the WSO2 name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It is
+    # a stream processing
+    # runtime (Siddhi) in one
+    # container, with no
+    # external database.
+    image: wso2/wso2si:4.4.1-alpine
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The app data folder's data/
+    # subfolder is mounted at
+    # /appdata and holds
+    # admin-password.txt (mode
+    # 600, generated randomly on
+    # first start; see below).
+    # Its siddhi-files/ subfolder
+    # is mounted at the upstream
+    # Siddhi deployment folder:
+    # put .siddhi application
+    # files in data/siddhi-files/
+    # inside the app data folder.
+    # They are deployed at start
+    # and hot-deployed within
+    # seconds when added or
+    # changed while running
+    # (verified live). An empty
+    # folder is safe: first
+    # start seeds a sample
+    # application
+    # (data/siddhi-files/
+    # SampleEvents.siddhi) whose
+    # HTTP receiver answers on
+    # the published port, so the
+    # runtime can be tried
+    # immediately (verified
+    # live); delete or replace
+    # it as you like. For your
+    # own HTTP sources to be
+    # reachable from the LAN,
+    # use receiver port 9190 in
+    # the .siddhi file (the one
+    # published port); several
+    # applications can share it
+    # with different paths.
+    # Privacy: Siddhi files and
+    # the admin password stay in
+    # the app data folder, and
+    # deleting that folder
+    # deletes them.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/appdata
+      - /Volume1/DockerAppData/__APP_ID__/data/siddhi-files:/home/wso2carbon/wso2si-4.4.1/wso2/server/deployment/siddhi-files
+    # Siddhi HTTP receiver port:
+    # http://<NAS>:18593/events
+    # (9190 inside the
+    # container) is the seeded
+    # sample receiver; your own
+    # HTTP sources on receiver
+    # port 9190 answer on the
+    # same published port. Only
+    # this one port is
+    # published. The upstream
+    # management HTTP (9090) and
+    # HTTPS (9443), stores query
+    # API (7070/7443) and data
+    # bridge (7611/7711/
+    # 9611/9711) listeners stay
+    # inside the container and
+    # are not reachable from
+    # the LAN (verified live:
+    # all listen in the
+    # container, only 9190 is
+    # mapped). The seeded
+    # receiver requires HTTP
+    # basic authentication as
+    # user admin with the
+    # generated password (see
+    # below; verified live:
+    # no credentials and wrong
+    # credentials get 401, the
+    # generated password gets
+    # 200). Receivers you deploy
+    # yourself have no sign-in
+    # unless you enable basic
+    # authentication in them,
+    # and the connection is
+    # plain HTTP, so use it only
+    # on a trusted LAN and never
+    # expose it to the internet
+    # (see the .lang, disclosed
+    # in all 26 languages). The
+    # upstream default admin
+    # password does not survive:
+    # on first start a random
+    # 48-character admin
+    # password is generated into
+    # data/admin-password.txt
+    # (mode 600) in the app data
+    # folder and applied to the
+    # admin user on every start;
+    # no secret is written in
+    # this file (verified live:
+    # admin/admin is rejected
+    # with 401, the generated
+    # password is accepted).
+    ports:
+      - "18593:9190"
+    # No secret is written in
+    # this file. Third-party API
+    # disclosure: the runtime
+    # itself makes no outbound
+    # connections and sends no
+    # analytics or telemetry
+    # with the seeded sample
+    # application; Siddhi
+    # applications you deploy
+    # may connect to whatever
+    # sources and sinks you
+    # configure in them, which
+    # is under your control
+    # (disclosed in the .lang in
+    # all 26 languages).
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE
+    # for the entrypoint wrapper
+    # only: a freshly created,
+    # root-owned app data folder
+    # would otherwise be
+    # unwritable, so the wrapper
+    # generates the random admin
+    # password, seeds the sample
+    # Siddhi application,
+    # applies the password to
+    # the upstream config, hands
+    # the app data folder to the
+    # upstream user 10802, and
+    # then drops privileges with
+    # su; the server itself runs
+    # as the unprivileged
+    # upstream user wso2carbon
+    # (10802). This root
+    # exemption is disclosed in
+    # the .lang in all 26
+    # languages. The wrapper
+    # also exports
+    # LD_LIBRARY_PATH for the
+    # bundled JDK so its
+    # launcher finds libjli.so
+    # even where /proc is not
+    # available (verified live:
+    # without it the JDK
+    # launcher fails and the
+    # server exits; with it the
+    # server starts normally).
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        SI=/home/wso2carbon/wso2si-4.4.1
+        mkdir -p /appdata/siddhi-files
+        if [ ! -s /appdata/admin-password.txt ]; then
+          umask 077
+          od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > /appdata/admin-password.txt
+          echo >> /appdata/admin-password.txt
+          umask 022
+        fi
+        chmod 600 /appdata/admin-password.txt
+        WSO2SI_ADMIN_PASSWORD=$(cat /appdata/admin-password.txt)
+        WSO2SI_ADMIN_PASSWORD_B64=$(printf %s "$WSO2SI_ADMIN_PASSWORD" | base64 | tr -d '\n')
+        awk -v b64="$WSO2SI_ADMIN_PASSWORD_B64" -v pw="$WSO2SI_ADMIN_PASSWORD" '
+          /^auth\.configs:/ { auth=1 }
+          /^service\.catalog\.configs:/ { catalog=1 }
+          auth && /password:/ { sub(/password:.*/, "password: " b64); auth=0 }
+          catalog && /password:/ { sub(/password:.*/, "password: " pw); catalog=0 }
+          { print }
+        ' "$SI/conf/server/deployment.yaml" > /tmp/deployment.yaml
+        cat /tmp/deployment.yaml > "$SI/conf/server/deployment.yaml"
+        if [ ! -f /appdata/siddhi-files/SampleEvents.siddhi ]; then
+          cat > /appdata/siddhi-files/SampleEvents.siddhi <<'SIDDHI'
+        @App:name('SampleEvents')
+        @App:description('Seeded sample: POST JSON events to /events with HTTP basic authentication (user admin, generated password in data/admin-password.txt); received events are written to the container log. Delete or replace this file as you like.')
+
+        @source(type='http', receiver.url='http://0.0.0.0:9190/events', basic.auth.enabled='true', @map(type='json'))
+        define stream SampleStream (name string, amount double);
+
+        @sink(type='log', prefix='SAMPLE')
+        define stream SampleOut (name string, amount double);
+
+        from SampleStream
+        select name, amount
+        insert into SampleOut;
+        SIDDHI
+        fi
+        chown -R 10802:10802 /appdata || true
+        chmod 600 /appdata/admin-password.txt
+        chown 10802:10802 "$SI/conf/server/deployment.yaml" || true
+        export LD_LIBRARY_PATH=/opt/java/openjdk/lib:/opt/java/openjdk/lib/server
+        exec su -m -s /bin/sh wso2carbon -c 'exec sh /home/wso2carbon/docker-entrypoint.sh'
+    # Healthcheck: the upstream
+    # management listener must
+    # answer its health endpoint
+    # on loopback (inside the
+    # container only; 9090 is
+    # not published). The image
+    # ships busybox wget
+    # (verified live: exit 0 on
+    # /health, exit 1 on a 404
+    # path). Proxy variables are
+    # unset first so the probe
+    # always goes directly to
+    # loopback. The server takes
+    # about 15-35 seconds to
+    # start, longer under load
+    # (verified live), hence the
+    # 180 second start period.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:9090/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+x-app-meta:
+  web:
+    port: 18593
+    protocol: http
