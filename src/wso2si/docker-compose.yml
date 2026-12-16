@@ -141,28 +141,20 @@ services:
     # all 26 languages).
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-    # user: "0:0" is DELIBERATE
-    # for the entrypoint wrapper
-    # only: a freshly created,
-    # root-owned app data folder
-    # would otherwise be
-    # unwritable, so the wrapper
-    # generates the random admin
-    # password, seeds the sample
-    # Siddhi application,
-    # applies the password to
-    # the upstream config, hands
-    # the app data folder to the
-    # upstream user 10802, and
-    # then drops privileges with
-    # su; the server itself runs
-    # as the unprivileged
-    # upstream user wso2carbon
-    # (10802). This root
-    # exemption is disclosed in
-    # the .lang in all 26
-    # languages. The wrapper
-    # also exports
+    # Non-root (V1 rectification):
+    # the wrapper generates the
+    # random admin password,
+    # seeds the sample Siddhi
+    # application and applies
+    # the password to the
+    # upstream config (files
+    # owned by the upstream
+    # user), and the server
+    # itself runs as the
+    # unprivileged upstream user
+    # wso2carbon (10802), never
+    # as root. The wrapper also
+    # exports
     # LD_LIBRARY_PATH for the
     # bundled JDK so its
     # launcher finds libjli.so
@@ -172,7 +164,7 @@ services:
     # launcher fails and the
     # server exits; with it the
     # server starts normally).
-    user: "0:0"
+    user: "10802:10802"
     entrypoint:
       - /bin/sh
       - -c
@@ -189,14 +181,14 @@ services:
         chmod 600 /appdata/admin-password.txt
         WSO2SI_ADMIN_PASSWORD=$(cat /appdata/admin-password.txt)
         WSO2SI_ADMIN_PASSWORD_B64=$(printf %s "$WSO2SI_ADMIN_PASSWORD" | base64 | tr -d '\n')
-        awk -v b64="$WSO2SI_ADMIN_PASSWORD_B64" -v pw="$WSO2SI_ADMIN_PASSWORD" '
+        awk -v b64="$$$WSO2SI_ADMIN_PASSWORD_B64" -v pw="$$WSO2SI_ADMIN_PASSWORD" '
           /^auth\.configs:/ { auth=1 }
           /^service\.catalog\.configs:/ { catalog=1 }
           auth && /password:/ { sub(/password:.*/, "password: " b64); auth=0 }
           catalog && /password:/ { sub(/password:.*/, "password: " pw); catalog=0 }
           { print }
-        ' "$SI/conf/server/deployment.yaml" > /tmp/deployment.yaml
-        cat /tmp/deployment.yaml > "$SI/conf/server/deployment.yaml"
+        ' "$$SI/conf/server/deployment.yaml" > /tmp/deployment.yaml
+        cat /tmp/deployment.yaml > "$$SI/conf/server/deployment.yaml"
         if [ ! -f /appdata/siddhi-files/SampleEvents.siddhi ]; then
           cat > /appdata/siddhi-files/SampleEvents.siddhi <<'SIDDHI'
         @App:name('SampleEvents')
@@ -213,11 +205,9 @@ services:
         insert into SampleOut;
         SIDDHI
         fi
-        chown -R 10802:10802 /appdata || true
         chmod 600 /appdata/admin-password.txt
-        chown 10802:10802 "$SI/conf/server/deployment.yaml" || true
         export LD_LIBRARY_PATH=/opt/java/openjdk/lib:/opt/java/openjdk/lib/server
-        exec su -m -s /bin/sh wso2carbon -c 'exec sh /home/wso2carbon/docker-entrypoint.sh'
+        exec sh /home/wso2carbon/docker-entrypoint.sh
     # Healthcheck: the upstream
     # management listener must
     # answer its health endpoint
